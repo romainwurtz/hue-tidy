@@ -1,0 +1,42 @@
+# Hue layout from a sample home
+# Rename things, move device lines between rooms, edit zone lights, toggle automations.
+# Preview: uv run hue.py apply FILE        Write: uv run hue.py apply FILE --yes
+
+rooms:
+  359b5b49-87b0-54ae-b93e-aeef9e69f96d:
+    name: "Hallway"
+    archetype: hallway
+    devices:
+      0d212807-e499-5388-9247-d9faa6bb305f: "Hallway ceiling"  # was "Hallway ceiling" · Hue color downlight (LCD007) · OFFLINE
+  3d7e6424-315e-53f0-81d4-a2acfc421f7f:
+    name: "Kitchen"
+    archetype: kitchen
+    devices:
+      13afb9be-11a5-5478-af27-a16b0541c66b: "Kit l1"  # was "Kit l1" · Hue color downlight (LCD007)
+      841c0c81-e77e-5591-9b70-cc5ec5d43e9a: "Kitchen pendant"  # was "Kitchen pendant" · Hue white ambiance bulb (LTA004)
+  8c1fa1b4-2b22-53f7-b9cd-1ad73c3e8b1c:
+    name: "Living room"
+    archetype: living_room
+    devices:
+      bafd996a-a1b2-5829-8d24-fd8942216f54: "LR lamp"  # was "LR lamp" · Hue color lamp (LCA005)
+
+unassigned:
+  4bddc838-99dd-5d7f-a421-13e9520e1ef9: "Hue dimmer switch 1"  # was "Hue dimmer switch 1" · Hue dimmer switch (RWL022)
+  83c6168d-4235-589c-ae44-0488022c51df: "Hue tap switch 1"  # was "Hue tap switch 1" · Hue tap switch (ZGPSWITCH)
+
+zones:
+  93574319-5025-5829-aef6-62c3648b01a9:
+    name: "Downstairs"
+    archetype: downstairs
+    lights:
+      - e5fb5ffa-2dc6-5f42-b87e-28517065b730  # Kit l1
+      - 91d4fc7f-5af1-5e09-9e5f-9399c1607238  # LR lamp
+
+scenes:
+  1109e9a0-dbd1-52a6-aaf0-76ad63070f93: "Natural light"  # Hallway · smart
+  a2c96303-a3b7-5475-8083-0a824cc652f2: "New scene"  # Kitchen
+  37ba5158-65fa-51dc-b6a9-22fca72e0c2c: "Relax"  # Kitchen
+  c762b237-83e0-5428-ac97-fcc7f5b26afe: "Read"  # Living room
+
+automations:
+  a75ec990-731f-5844-8fa0-0f7a89d981e8: {name: "Good Night", enabled: true}  # Schedule

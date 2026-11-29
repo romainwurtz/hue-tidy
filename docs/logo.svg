@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 160" width="128" height="160" role="img" aria-label="hue-tidy logo">
+  <style>
+    .line { fill: none; stroke: #1f2328; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+    .base { fill: #1f2328; }
+    @media (prefers-color-scheme: dark) {
+      .line { stroke: #e6edf3; }
+      .base { fill: #e6edf3; }
+    }
+  </style>
+  <!-- glass -->
+  <path class="line" d="M43 112 C43 97 20 88 20 60 A44 44 0 1 1 108 60 C108 88 85 97 85 112 Z"/>
+  <!-- a tidy grid of hue, sorted by colour -->
+  <g>
+    <rect x="34" y="31" width="16" height="16" rx="4" fill="#ff6b6b"/>
+    <rect x="56" y="31" width="16" height="16" rx="4" fill="#ff9f43"/>
+    <rect x="78" y="31" width="16" height="16" rx="4" fill="#feca57"/>
+    <rect x="34" y="53" width="16" height="16" rx="4" fill="#1dd1a1"/>
+    <rect x="56" y="53" width="16" height="16" rx="4" fill="#48dbfb"/>
+    <rect x="78" y="53" width="16" height="16" rx="4" fill="#54a0ff"/>
+    <rect x="34" y="75" width="16" height="16" rx="4" fill="#5f27cd"/>
+    <rect x="56" y="75" width="16" height="16" rx="4" fill="#c56cf0"/>
+    <rect x="78" y="75" width="16" height="16" rx="4" fill="#ff9ff3"/>
+  </g>
+  <!-- base -->
+  <rect class="base" x="44" y="119" width="40" height="8" rx="4"/>
+  <rect class="base" x="47" y="131" width="34" height="8" rx="4"/>
+  <rect class="base" x="55" y="143" width="18" height="7" rx="3.5"/>
+</svg>

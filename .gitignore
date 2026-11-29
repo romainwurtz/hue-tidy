@@ -1,0 +1,14 @@
+# Your home's data and secrets: never commit these
+.env
+.env.*
+snapshots/
+private/
+/*.yaml
+/*.yml
+/*.json
+*.log
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
