@@ -1,0 +1,12 @@
+# Scenes from the bridge. Change names, colors and effects, then preview: uv run hue.py apply FILE
+# A scene without an id is created, or changes the scene of that name in its room or zone.
+# Colors: [x, y] or red, orange, gold, yellow, green, teal, blue, purple, pink, white, warm white.
+
+- id: 1ee5482e-9fdc-520d-b487-95d746b822eb
+  name: "Evening"
+  group: 0905dafe-7b74-5f97-81d7-93cd2237117e  # Garden
+  speed: 0.6
+  palette: [[0.52, 0.44], [0.675, 0.322]]
+  lights:
+    c1e79050-27ec-5759-9fe7-33d11fed2d2e: {brightness: 100, gradient: [[0.52, 0.44], [0.675, 0.322], [0.52, 0.44]], mode: interpolated_palette}  # Garden string
+    3f0b3c68-f321-5e0e-b139-b718e475543d: {brightness: 80, effect: sparkle, color: [0.52, 0.44], effect_speed: 0.5}  # Garden spot

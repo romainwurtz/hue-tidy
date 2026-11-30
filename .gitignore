@@ -12,3 +12,7 @@ private/
 __pycache__/
 .pytest_cache/
 .venv/
+
+# Local clutter
+.DS_Store
+.claude/

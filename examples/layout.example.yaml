@@ -3,6 +3,12 @@
 # Preview: uv run hue.py apply FILE        Write: uv run hue.py apply FILE --yes
 
 rooms:
+  0905dafe-7b74-5f97-81d7-93cd2237117e:
+    name: "Garden"
+    archetype: garden
+    devices:
+      9ca3f1ff-9e6d-54a9-a560-92c37b346a89: "Garden spot"  # was "Garden spot" · Hue Lily outdoor spotlight (1741730V7)
+      75e67b8e-35d1-5c99-83f7-0efdf3e0a2e0: "Garden string"  # was "Garden string" · Festavia string lights (LCX015)
   359b5b49-87b0-54ae-b93e-aeef9e69f96d:
     name: "Hallway"
     archetype: hallway
@@ -33,13 +39,18 @@ zones:
       - 91d4fc7f-5af1-5e09-9e5f-9399c1607238  # LR lamp
 
 scenes:
+  1ee5482e-9fdc-520d-b487-95d746b822eb: "Evening"  # Garden · last recalled 2025-12-31
   1109e9a0-dbd1-52a6-aaf0-76ad63070f93: "Natural light"  # Hallway · smart
-  a2c96303-a3b7-5475-8083-0a824cc652f2: "New scene"  # Kitchen
-  37ba5158-65fa-51dc-b6a9-22fca72e0c2c: "Relax"  # Kitchen
-  c762b237-83e0-5428-ac97-fcc7f5b26afe: "Read"  # Living room
+  a2c96303-a3b7-5475-8083-0a824cc652f2: "New scene"  # Kitchen · never recalled
+  37ba5158-65fa-51dc-b6a9-22fca72e0c2c: "Relax"  # Kitchen · last recalled 2025-12-20
+  c762b237-83e0-5428-ac97-fcc7f5b26afe: "Read"  # Living room · last recalled 2025-11-02 · used by 1
 
 automations:
   a75ec990-731f-5844-8fa0-0f7a89d981e8: {name: "Good Night", enabled: true}  # Schedule
+
+swap:
+  # Point whatever uses a scene (automations, switches, smart scenes) to another scene of the
+  # same room or zone, keeping both: <scene id>: <id of the scene to use instead>
 
 delete:
   # To delete a scene, move its line here. If something uses it, apply asks which scene
