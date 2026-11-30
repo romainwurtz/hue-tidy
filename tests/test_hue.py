@@ -263,6 +263,138 @@ def test_bridge_names_cannot_drive_the_terminal(want, res):
     assert not any("\x1b" in line for line in warnings + descriptions(ops) + [str(stop.value)])
 
 
+# --- Deleting scenes -----------------------------------------------------------
+
+def switch_using(scene_key):
+    """A switch whose button recalls a scene, as the bridge stores a tap dial's setup."""
+    recall = {"action": {"recall": {"rid": uid(scene_key), "rtype": "scene"}}}
+    return {"id": uid("dial"), "type": "behavior_instance", "metadata": {"name": "Kitchen dial"}, "enabled": True,
+            "script_id": uid("schedule"),
+            "configuration": {"button1": {"on_short_release": {"scene_cycle_extended": {"slots": [[recall]]}}}}}
+
+
+def delete(want, scene_key, replace_with=None):
+    """Move a scene's line under delete:, as load() reads it."""
+    del want["scenes"][uid(scene_key)]
+    want["delete"][uid(scene_key)] = uid(replace_with) if replace_with else None
+
+
+def test_deleting_a_scene_nothing_uses(want, res):
+    delete(want, "newscene")
+    assert hue.check(want, res, {}) == []
+    assert hue.plan(want, res) == ([("scene", uid("newscene"), None, 'delete scene "New scene" in "Kitchen"')], [])
+
+
+def test_no_scene_is_deleted_when_the_v1_rules_cannot_be_read(want, res):
+    delete(want, "newscene")
+    with pytest.raises(SystemExit, match="v1 rules and schedules couldn't be read"):
+        hue.check(want, res, [{"error": {"description": "unauthorized user"}}])
+
+
+def test_a_scene_in_use_needs_a_replacement(want, res):
+    res[uid("dial")] = switch_using("relax")
+    delete(want, "relax")
+    with pytest.raises(SystemExit, match='"Relax" in "Kitchen" is used by automation "Kitchen dial". '
+                                         'Say which scene of "Kitchen" replaces it'):
+        hue.check(want, res, {})
+
+
+def test_the_replacement_is_swapped_in_first_and_the_scene_deleted_last(want, res):
+    # A swap rewrites the whole configuration as read before the run, so it goes before any other write.
+    res[uid("dial")] = switch_using("relax")
+    delete(want, "relax", replace_with="newscene")
+    move(want, "lr1", "living", "kitchen")
+    assert hue.check(want, res, {}) == []
+    ops, _ = hue.plan(want, res)
+    assert descriptions(ops) == ['automation "Kitchen dial": use "New scene" instead of "Relax"',
+                                 '"Living room": remove "LR lamp" (the room is left empty)',
+                                 '"Kitchen": add "LR lamp"',
+                                 'delete scene "Relax" in "Kitchen"']
+    assert ops[0][2] == {"configuration": switch_using("newscene")["configuration"]}
+    assert ops[-1][2] is None
+
+
+def test_a_smart_scene_is_pointed_to_the_replacement(want, res):
+    def slots(key):
+        return [{"timeslots": [{"target": {"rid": uid(key), "rtype": "scene"}}]}]
+    res[uid("natural")]["week_timeslots"] = slots("relax")
+    delete(want, "relax", replace_with="newscene")
+    assert hue.check(want, res, {}) == []
+    assert hue.plan(want, res)[0][0] == ("smart_scene", uid("natural"), {"week_timeslots": slots("newscene")},
+                                         'smart scene "Natural light": use "New scene" instead of "Relax"')
+
+
+@pytest.mark.parametrize("replace_with, why", [("read", "another room"), ("relax", "itself"),
+                                               ("newscene", "deleted too"), ("kit1", "not a scene"),
+                                               ("natural", "a smart scene")])
+def test_the_replacement_must_be_another_scene_of_the_same_room(want, res, replace_with, why):
+    res[uid("dial")] = switch_using("relax")
+    res[uid("natural")]["group"] = res[uid("relax")]["group"]  # a smart scene of the same room
+    delete(want, "relax", replace_with=replace_with)
+    if why == "deleted too":
+        delete(want, "newscene")
+    with pytest.raises(SystemExit, match='replace_with must be another scene of "Kitchen"'):
+        hue.check(want, res, {})
+
+
+def test_a_scene_another_app_uses_is_never_deleted(want, res):
+    # apply never writes v1, so it can't point another app's rule to the replacement.
+    res[uid("relax")]["id_v1"] = "/scenes/AbCdEfGh12345678"
+    v1 = {"rules": {"7": {"name": "Essentials button", "actions": [{"body": {"scene": "AbCdEfGh12345678"}}]}}}
+    delete(want, "relax", replace_with="newscene")
+    with pytest.raises(SystemExit, match='used by v1 rule "Essentials button", which apply can\'t change'):
+        hue.check(want, res, v1)
+
+
+def test_a_smart_scene_deleted_with_the_scene_it_uses_goes_first(want, res):
+    res[uid("evening")] = scene("evening", "Evening", "hallway", ["hall1"])
+    res[uid("natural")]["week_timeslots"] = [{"timeslots": [{"target": {"rid": uid("evening"), "rtype": "scene"}}]}]
+    want["delete"][uid("evening")] = None  # listed first, so only the sort can put the smart scene first
+    delete(want, "natural")
+    assert hue.check(want, res, {}) == []
+    assert descriptions(hue.plan(want, res)[0]) == ['delete smart scene "Natural light" in "Hallway"',
+                                                    'delete scene "Evening" in "Hallway"']
+
+
+@pytest.mark.parametrize("edit, message", [
+    (lambda w: w["delete"].update({uid("relax"): None}), 'is listed under both scenes and delete'),
+    (lambda w: w["delete"].update({uid("kit1"): None}), "is listed under delete but isn't a scene"),
+])
+def test_invalid_deletions_are_refused(want, res, edit, message):
+    edit(want)
+    with pytest.raises(SystemExit, match=message):
+        hue.check(want, res, {})
+
+
+def test_a_scene_being_deleted_is_not_a_duplicate(want, res):
+    want["scenes"][uid("newscene")] = "Relax"
+    delete(want, "relax")
+    assert hue.check(want, res, {}) == []
+
+
+def test_a_scene_already_deleted_is_skipped(want, res):
+    delete(want, "read")
+    del res[uid("read")]
+    assert hue.check(want, res) == [f"scene {uid('read')} is no longer on the bridge; skipped"]
+    assert hue.plan(want, res) == ([], [])
+
+
+def test_files_exported_before_delete_existed_still_load(tmp_path, res):
+    want = hue.load(write(tmp_path, hue.export(sample_snapshot(), "x").split("\ndelete:")[0]))
+    assert want["delete"] == {} and hue.plan(want, res) == ([], [])
+
+
+def test_delete_lines_load_as_the_scene_that_replaces_each(tmp_path):
+    text = hue.export(sample_snapshot(), "x") + '  a: "Relax"\n  b: {name: "Read", replace_with: c}\n'
+    assert hue.load(write(tmp_path, text))["delete"] == {"a": None, "b": "c"}
+
+
+def test_a_malformed_delete_line_is_refused(tmp_path):
+    text = hue.export(sample_snapshot(), "x") + "  x: {replace_with: 1}\n"
+    with pytest.raises(SystemExit, match="each line under delete needs"):
+        hue.load(write(tmp_path, text))
+
+
 # --- Bridges that differ from the sample home ---------------------------------
 
 def test_children_the_bridge_no_longer_has_are_ignored(tmp_path):
@@ -309,39 +441,43 @@ def no_waiting(monkeypatch):
 
 def test_put_retries_when_the_bridge_is_busy():
     client, replies = bridge_answering(httpx.Response(429), httpx.Response(200, json={"data": [], "errors": []}))
-    hue.put(client, "light", "x", {})
+    hue.send(client, "light", "x", {})
     assert replies == []
 
 
 def test_put_gives_up_when_the_bridge_stays_busy():
     client, replies = bridge_answering(*(httpx.Response(503) for _ in range(4)))
     with pytest.raises(SystemExit, match="503"):
-        hue.put(client, "light", "x", {})
+        hue.send(client, "light", "x", {})
     assert replies == []  # four tries, then it stops
 
 
 def test_put_stops_on_errors_in_a_successful_reply():
     client, _ = bridge_answering(httpx.Response(200, json={"data": [], "errors": [{"description": "invalid value"}]}))
     with pytest.raises(SystemExit, match="invalid value"):
-        hue.put(client, "light", "x", {})
+        hue.send(client, "light", "x", {})
 
 
 def test_put_stops_when_the_bridge_is_unreachable():
     client, _ = bridge_answering(httpx.ConnectError("no route to host"))
     with pytest.raises(SystemExit, match="Stopped. Run apply again"):
-        hue.put(client, "light", "x", {})
+        hue.send(client, "light", "x", {})
 
 
-def fake_bridge(monkeypatch, tmp_path, v1_status=200, sticks=True):
-    """The sample home on a pretend bridge that applies metadata PUTs, or accepts and ignores them if not `sticks`.
-    Returns a log of (method, backup on disk)."""
-    v2, log = sample_snapshot()["v2"], []
+def fake_bridge(monkeypatch, tmp_path, v1_status=200, sticks=True, extra=()):
+    """The sample home, plus `extra` resources, on a pretend bridge that applies PUTs and DELETEs, or accepts and
+    ignores them if not `sticks`. Returns a log of (method, backup on disk)."""
+    v2, log = sample_snapshot()["v2"] + list(extra), []
 
     def answer(request):
         log.append((request.method, any(tmp_path.glob("snapshots/*.json"))))
+        rid = request.url.path.rsplit("/", 1)[1]
         if request.method == "PUT" and sticks:
-            rid = request.url.path.rsplit("/", 1)[1]
-            next(r for r in v2 if r["id"] == rid)["metadata"].update(json.loads(request.content)["metadata"])
+            target = next(r for r in v2 if r["id"] == rid)
+            for field, value in json.loads(request.content).items():
+                target[field] = target["metadata"] | value if field == "metadata" else value
+        if request.method == "DELETE" and sticks:
+            v2[:] = [r for r in v2 if r["id"] != rid]
         if request.url.path.startswith("/api/"):
             return httpx.Response(v1_status, json={
                 "config": {"whitelist": {KEY: {"name": "hue-tidy#cli"}, PHONE: {"name": "Hue#iPhone"}}},
@@ -369,6 +505,31 @@ def test_apply_reports_changes_that_did_not_stick(monkeypatch, tmp_path):
     path = write(tmp_path, hue.export(sample_snapshot(), "x").replace('"Kit l1"', '"Kitchen ceiling 1"', 1))
     with pytest.raises(SystemExit, match='does not match the file yet:\n  device "Kit l1" → "Kitchen ceiling 1"'):
         hue.apply(path, write=True)
+
+
+def deleting_relax(tmp_path):
+    """A layout file that deletes Relax, which the kitchen dial uses, replacing it with New scene."""
+    snap = sample_snapshot()
+    snap["v2"].append(switch_using("relax"))
+    text = hue.export(snap, "x").replace(f'  {uid("relax")}: "Relax"  # Kitchen\n', "")
+    return write(tmp_path, text + f'  {uid("relax")}: {{name: "Relax", replace_with: {uid("newscene")}}}\n')
+
+
+def test_apply_deletes_a_scene_only_after_its_replacement_is_written(monkeypatch, tmp_path, capsys):
+    log = fake_bridge(monkeypatch, tmp_path, extra=[switch_using("relax")])
+    hue.apply(deleting_relax(tmp_path), write=True)
+    methods = [method for method, _ in log]
+    assert [m for m in methods if m != "GET"] == ["PUT", "DELETE"]
+    assert "GET" in methods[methods.index("PUT"):methods.index("DELETE")]  # read again before deleting
+    assert "Verified: the bridge matches the file." in capsys.readouterr().out
+
+
+def test_apply_deletes_nothing_when_a_replacement_did_not_stick(monkeypatch, tmp_path):
+    log = fake_bridge(monkeypatch, tmp_path, sticks=False, extra=[switch_using("relax")])
+    with pytest.raises(SystemExit, match='Still in use, so no scene was deleted:\n  delete scene "Relax" in '
+                                         '"Kitchen": used by automation "Kitchen dial"'):
+        hue.apply(deleting_relax(tmp_path), write=True)
+    assert "DELETE" not in [method for method, _ in log]
 
 
 def test_snapshots_keep_connected_apps_but_not_their_keys(monkeypatch, tmp_path):

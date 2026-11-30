@@ -29,6 +29,9 @@ scenes:
 
 automations:
   <automation id>: {name: "Midnight off", enabled: true}  # Schedule
+
+delete:
+  <scene id>: "New scene"  # Kitchen
 ```
 
 - **IDs** are the bridge's own and never change. Don't edit them.
@@ -39,6 +42,7 @@ automations:
 - **Names** are quoted. Keep the quotes so YAML doesn't read `On`, `No` or `2024-01-01` as something other than text. The bridge allows 32 bytes per name, and accented letters count twice.
 - **Devices and lights** have different IDs. A *device* is the product: it sits in a room. Its *light* is the part a zone controls.
 - **Automations** include the setups of switches and motion sensors, not just schedules. Disabling one of those stops that accessory working.
+- **delete** lists the scenes to delete. It's empty in an export, and optional: files made before it existed still work.
 
 ## What you can change
 
@@ -50,6 +54,7 @@ automations:
 | Change a room or zone icon | Edit `archetype` (values below) |
 | Add or remove a light from a zone | Add or remove its light ID under `lights:` (see below) |
 | Switch an automation off or on | Set `enabled: false` / `true` |
+| Delete a scene | Move its line under `delete:` (see [Deleting scenes](#deleting-scenes)) |
 | Leave something unchanged | Leave it alone, or delete zone, scene and automation entries you don't care about |
 
 To find a light's ID, list every light with its device name from a snapshot (`jq` ships with macOS and most Linux distributions):
@@ -58,7 +63,24 @@ To find a light's ID, list every light with its device name from a snapshot (`jq
 jq -r '.v2 | (map({(.id): .metadata.name}) | add) as $n | .[] | select(.type=="light") | "- \(.id)  # \($n[.owner.rid])"' snapshots/<time>.json
 ```
 
-You can't create or delete anything here. Do that in the Hue app. See [Safety](../README.md#safety) for why.
+You can't create anything here, or delete anything but scenes. Do that in the Hue app. See [Safety](../README.md#safety) for why.
+
+## Deleting scenes
+
+Move a scene's line from `scenes:` to `delete:` at the end of the file. The preview lists it as `• delete scene "New scene" in "Kitchen"`.
+
+If an automation, a switch or a smart scene uses the scene, `apply` refuses and names them, because deleting the scene would delete or break them too. Say which scene takes its place there: another scene of the same room or zone, one you're keeping.
+
+```yaml
+delete:
+  a2c96303-a3b7-5475-8083-0a824cc652f2: {name: "New scene", replace_with: 37ba5158-65fa-51dc-b6a9-22fca72e0c2c}  # Kitchen
+```
+
+The preview then shows each swap, such as `• automation "Kitchen dial": use "Relax" instead of "New scene"`. With `--yes`, `apply` writes the swaps, reads the bridge again, and deletes the scenes only if nothing uses them any more. Otherwise it stops with no scene deleted.
+
+A scene that a v1 rule, schedule or resourcelink uses can't be swapped, because hue-tidy never writes to v1. Those come from other apps: change them there first.
+
+Deleting is final. Rolling back restores names and rooms, not deleted scenes. The snapshot `apply --yes` saves first still holds their settings for reference.
 
 ## Validation
 
@@ -71,6 +93,9 @@ You can't create or delete anything here. Do that in the Hue app. See [Safety](.
 - an `archetype` you changed isn't one the bridge accepts
 - a name you changed isn't text of 1–32 bytes
 - `enabled` isn't `true` or `false`
+- a scene is under both `scenes:` and `delete:`, or an ID under `delete:` isn't a scene
+- a scene under `delete:` is in use and has no `replace_with`, or its `replace_with` isn't another kept scene of the same room or zone
+- a scene under `delete:` is used by a v1 rule, schedule or resourcelink, or the bridge's v1 data can't be read to check
 - a YAML key is repeated, a section is missing, or a section or entry isn't shaped like an export
 
 ## Warnings

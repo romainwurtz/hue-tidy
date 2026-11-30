@@ -27,7 +27,9 @@ uv run --with pytest --with httpx --with pyyaml pytest   # offline tests
 
 - **Never run `apply … --yes` without the user's explicit go-ahead for that specific preview.** Show them the preview (the `⚠` and `•` lines) first.
   - Approval of an earlier plan doesn't cover a changed file.
-- **Never delete or create anything on the bridge.** Not via this tool, not via raw API calls. Deletions are manual steps for the user in the Hue app, so write them as a checklist with the dependency warnings.
+- **Never create anything on the bridge, and delete only scenes, only through `apply`.** Never via raw API calls.
+  - Scene deletions go under `delete:` in a layout file and follow the `--yes` rule above. When a scene is in use, the user picks its `replace_with`, not you.
+  - Deleting rooms, zones, devices and automations is a manual step for the user in the Hue app, so write those as a checklist with the dependency warnings.
 - **Pilot before a large first run on a new bridge.** Apply a few changes, then diff the snapshots from before and after.
 - **`snapshot`, `export` and `apply` without `--yes` are read-only** and safe to run.
 
@@ -48,8 +50,8 @@ uv run --with pytest --with httpx --with pyyaml pytest   # offline tests
 - **Keep it one small file:**
   - stdlib plus `httpx` and `pyyaml`, declared in the inline `# /// script` block
   - plain functions, no frameworks, no new abstractions without a real need
-- **Validate before writing.** Anything ambiguous belongs in `problems()`: `check()` exits on it before the first `PUT`. Non-blocking concerns go in `warnings()`.
-- **Keep writes minimal:** one `PUT` per change, with the smallest body that does the job.
+- **Validate before writing.** Anything ambiguous belongs in `problems()`: `check()` exits on it before the first write. Non-blocking concerns go in `warnings()`.
+- **Keep writes minimal:** one request per change, with the smallest body that does the job.
 - **Messages say exactly what happened.** Fail with a clear message that says whether anything was written. User mistakes and network errors must never end in a traceback.
 - **Tests run offline** against the made-up home in `tests/test_hue.py`.
   - If `export` output changes, regenerate `examples/layout.example.yaml`: `test_example_layout_is_real_export_output` fails until you do.

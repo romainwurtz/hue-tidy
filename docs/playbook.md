@@ -16,7 +16,7 @@ A method that worked on a real home with 150+ devices, 25 rooms, nearly 300 scen
    ```
 5. **Edit the layout file and preview it.** Read every `⚠` line. If someone else will review the plan, give them the preview output.
 6. **Apply.** One run is fine once the pilot has passed. `apply` verifies at the end.
-7. **Do the manual steps in the Hue app** (deletions, re-pairing, schedule edits), then re-sync your voice assistants.
+7. **Do the manual steps in the Hue app** (deleting rooms, zones, devices and automations, re-pairing, schedule edits), then re-sync your voice assistants. Scenes can be deleted from the layout file.
 
 ## Naming conventions that work
 
@@ -27,7 +27,9 @@ A method that worked on a real home with 150+ devices, 25 rooms, nearly 300 scen
 - **Plugs:** name them after what's plugged in, such as `Christmas tree` or `Diffuser`.
 - **Scenes:** short and descriptive, with no room prefix (scenes already belong to a room) and no number suffix.
   - Don't give a multi-colour scene a bare colour name: "Alexa, set the kitchen to blue" sets solid blue rather than recalling your scene.
-- **Automations:** `<What/when> - <Where>`, for example `Midnight off - Upstairs` or `Sunset to 1am - Garden`.
+- **Automations:** `<Where> - <What/when>`, for example `Upstairs - Midnight off` or `Garden - Sunset to 1am`.
+  - Starting with the room keeps each room's automations together, and matches how devices are named.
+  - Name a switch's or sensor's setup after its device, such as `Kitchen switch` or `Garage motion`.
   - The bridge stores times; the name only has to be true.
 - **Names are limited to 32 bytes.** Stick to plain ASCII punctuation: `-` rather than `–`.
 
@@ -36,6 +38,7 @@ A method that worked on a real home with 150+ devices, 25 rooms, nearly 300 scen
 ### Dependencies and deleting
 
 - **Deleting cascades.** An automation lists the rooms, zones and scenes it uses as dependencies. Delete a *critical* one in the app and the automation is deleted too. Before deleting a room, remove it from every automation that targets it.
+- **hue-tidy deletes a scene only once nothing uses it.** For a scene that an automation, switch or smart scene uses, you name a replacement and hue-tidy swaps it in first. See [Deleting scenes](layout-file.md#deleting-scenes).
 - **Every switch and sensor is a critical dependency of its own configuration.** Deleting a dead switch deletes its button setup. Re-pair dead accessories instead of deleting them.
 
 ### Rooms, scenes and automations

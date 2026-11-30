@@ -40,3 +40,7 @@ scenes:
 
 automations:
   a75ec990-731f-5844-8fa0-0f7a89d981e8: {name: "Good Night", enabled: true}  # Schedule
+
+delete:
+  # To delete a scene, move its line here. If something uses it, apply asks which scene
+  # of the same room or zone replaces it: {name: "Old", replace_with: <scene id>}

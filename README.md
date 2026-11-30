@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
 </p>
 
-Export your bridge to YAML. Fix names, rooms, zones and automations in your editor. Preview the exact changes, then apply them. Nothing is written without `--yes`, every run is backed up first, and hue-tidy never deletes anything.
+Export your bridge to YAML. Fix names, rooms, zones and automations in your editor. Preview the exact changes, then apply them. Nothing is written without `--yes`, every run is backed up first, and the only thing hue-tidy deletes is a scene you list, once nothing uses it.
 
 ```console
 $ uv run hue.py apply private/layout.yaml
@@ -47,7 +47,7 @@ flowchart LR
 |---|---|
 | One file for the whole house | Every room, device, zone, scene and automation, keyed by ID. Comments keep each device's original name, model and offline status. |
 | Preview first | Every change is listed with its side effects, such as the scenes a light drops out of when it changes rooms. |
-| Never deletes | Deleting a room or scene on the bridge can silently take the automations that use it. hue-tidy renames and moves; deletions stay in the Hue app. |
+| Careful deletes | Deleting a scene on the bridge can silently take the automations and switches that use it. hue-tidy deletes only the scenes you list, and first points whatever uses one to the scene you choose to replace it. Rooms, zones, devices and automations stay in the Hue app. |
 | Backed up and verified | A full snapshot before the first write, a stop at the first error, and a final check that the bridge matches the file. |
 | Pinned to your bridge | TLS is checked against Signify's root certificates and the ID of the bridge you paired with. Your key goes nowhere else. |
 | Small enough to read | One Python file, two dependencies, offline tests on Linux, macOS and Windows. |
@@ -140,7 +140,7 @@ automations:
   a75ec990-731f-5844-8fa0-0f7a89d981e8: {name: "Midnight off", enabled: true}  # Schedule
 ```
 
-Rename something by editing its quoted name. Move a device by moving its line to another room, or to `unassigned`. Change a room or zone icon with `archetype`, switch an automation with `enabled`, and add or remove zone lights by their light ID ([how to find one](docs/layout-file.md#what-you-can-change)).
+Rename something by editing its quoted name. Move a device by moving its line to another room, or to `unassigned`. Change a room or zone icon with `archetype`, switch an automation with `enabled`, and add or remove zone lights by their light ID ([how to find one](docs/layout-file.md#what-you-can-change)). Delete a scene by moving its line under `delete:` at the end ([details](docs/layout-file.md#deleting-scenes)).
 
 IDs never change, so renames can't break the file. If you add or remove devices or rooms in the Hue app, export a fresh one. The full reference is in [docs/layout-file.md](docs/layout-file.md).
 
@@ -148,7 +148,7 @@ IDs never change, so renames can't break the file. If you add or remove devices 
 
 Your household uses these lights every day, so hue-tidy is conservative by default.
 
-It never creates or deletes anything. On the bridge, deleting a room, zone or scene can silently delete the automations that depend on it, so deletions stay in the Hue app, where you can see what goes with them.
+It never creates anything, and the only thing it deletes is a scene you list under `delete:`. On the bridge, deleting a scene can silently delete or break the automations and switches that use it. So hue-tidy refuses a scene in use until you name the scene that replaces it. It then points them to that scene, reads the bridge again, and deletes the old scene only once nothing uses it. A scene that another app's v1 rule uses is never deleted. Rooms, zones, devices and automations are deleted in the Hue app, where you can see what goes with them.
 
 The whole file is checked before the first write. A device listed twice or missing, an unknown ID, an `archetype` or a name you changed that the bridge won't accept, or a malformed file stops the run with nothing written.
 
@@ -173,11 +173,11 @@ uv run hue.py apply private/rollback.yaml          # preview
 uv run hue.py apply private/rollback.yaml --yes
 ```
 
-This restores names, room membership, zones, icons and automation on/off states. It can't restore scene or MotionAware settings the bridge changed when lights moved. If devices or rooms were added or removed since the snapshot, `apply` lists them; add or remove those entries in `private/rollback.yaml` to match.
+This restores names, room membership, zones, icons and automation on/off states. It can't restore deleted scenes, or scene or MotionAware settings the bridge changed when lights moved. If devices or rooms were added or removed since the snapshot, `apply` lists them; add or remove those entries in `private/rollback.yaml` to match.
 
 ## Limitations
 
-hue-tidy edits what the layout file shows. Light states, scene contents and automation settings such as times and triggers are out of scope. It needs the bridge on your local network and doesn't use the Hue cloud API.
+hue-tidy edits what the layout file shows. Light states, scene contents and automation settings such as times and triggers are out of scope, apart from swapping a deleted scene for its replacement. It needs the bridge on your local network and doesn't use the Hue cloud API.
 
 Other integrations keep their own copy of names. Alexa and Google pick up renames when you ask them to rediscover devices. Apple Home and Home Assistant may keep the names they already have.
 

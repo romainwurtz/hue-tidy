@@ -10,12 +10,14 @@
     uv run hue.py export [SNAPSHOT]    print your home as editable YAML (live, or from a snapshot)
     uv run hue.py apply FILE [--yes]   show what FILE would change; write it with --yes
 
-apply only renames things, moves devices between rooms, edits zone lights, changes
-room and zone icons, and toggles automations. It never creates or deletes anything.
+apply renames things, moves devices between rooms, edits zone lights, changes room and
+zone icons, toggles automations, and deletes the scenes listed under delete:. It never
+creates anything, and never deletes a scene that something uses without first pointing
+that to the scene you name to replace it.
 
 To roll back, export an old snapshot and apply it. That restores names, rooms, zones,
-icons and enabled flags, but not the scene or MotionAware settings the bridge drops
-when a light leaves a room or zone; apply warns about those before it writes.
+icons and enabled flags, but not deleted scenes, nor the scene or MotionAware settings
+the bridge drops when a light leaves a room or zone; apply warns about those before it writes.
 """
 import json
 import re
@@ -41,6 +43,8 @@ FIELDS = {"rooms": {"name", "archetype"}, "unassigned": set(), "zones": {"name",
 # What can use a room's or zone's lights, as warnings name it.
 USES = {"scene": "scene", "smart_scene": "smart scene", "behavior_instance": "automation",
         "motion_area_configuration": "motion area"}
+# Where each kind of resource uses scenes: a field apply can write back with another scene in their place.
+SCENE_FIELDS = {"behavior_instance": "configuration", "smart_scene": "week_timeslots"}
 STOPPED = "Stopped. Run apply again to see what is left: it only sends what still differs."
 
 
@@ -139,11 +143,12 @@ def load_snapshot(file: str) -> dict:
     return snap
 
 
-def put(hue: httpx.Client, rtype: str, rid: str, body: dict) -> None:
-    """Send one change, retrying while the bridge is busy. Stop the run on any other failure."""
+def send(hue: httpx.Client, rtype: str, rid: str, body: dict | None) -> None:
+    """Send one change, a PUT of `body` or a DELETE when it's None, retrying while the bridge is busy.
+    Stop the run on any other failure."""
     for wait in (1, 2, 4, None):
         try:
-            reply = hue.put(f"/clip/v2/resource/{rtype}/{rid}", json=body)
+            reply = hue.request("DELETE" if body is None else "PUT", f"/clip/v2/resource/{rtype}/{rid}", json=body)
         except httpx.HTTPError as error:
             sys.exit(f"  ✗ {error!r}\n{STOPPED}")
         if reply.status_code not in (429, 503) or wait is None:
@@ -293,6 +298,10 @@ def export(snap: dict, source: str) -> str:
     kind = {i: plain(name(res.get(res[i]["script_id"], {})) or res[i]["script_id"]) for i in lay["automations"]}
     for i, a in sorted(lay["automations"].items(), key=lambda kv: (kind[kv[0]], kv[1]["name"].lower())):
         out.append(f"  {i}: {{name: {quote(a['name'])}, enabled: {str(a['enabled']).lower()}}}  # {kind[i]}")
+
+    out += ["", "delete:",
+            "  # To delete a scene, move its line here. If something uses it, apply asks which scene",
+            "  # of the same room or zone replaces it: {name: \"Old\", replace_with: <scene id>}"]
     return "\n".join(out) + "\n"
 
 
@@ -322,7 +331,7 @@ def load(file: Path) -> dict:
         sys.exit(f"Can't read {file}, nothing was written:\n{error}")
     if not isinstance(data, dict) or not set(FIELDS) <= set(data):
         sys.exit(f"{file} needs these sections: {', '.join(FIELDS)}. Nothing was written.")
-    want = {k: v or {} for k, v in data.items()}
+    want = {"delete": {}} | {k: v or {} for k, v in data.items()}  # files exported before delete: have none
     for section, fields in FIELDS.items():
         entries = want[section]
         if not isinstance(entries, dict) or not all(has_fields(e, fields) for e in entries.values()):
@@ -334,6 +343,14 @@ def load(file: Path) -> dict:
             if not (isinstance(entry[field], kind) and all(isinstance(i, str) for i in entry[field])):
                 sys.exit(f"{file}: {entry['name']!r} has {field} that aren't shaped like an export. "
                          "Nothing was written.")
+    entries = want["delete"]
+    if not isinstance(entries, dict) or not all(
+            isinstance(e, str) or isinstance(e, dict) and isinstance(e.get("replace_with"), str)
+            for e in entries.values()):
+        sys.exit(f"{file}: each line under delete needs a scene's name, or {{name: ..., replace_with: <scene id>}}. "
+                 "Nothing was written.")
+    # All that counts in a line under delete: is the scene it names to replace the deleted one, if any.
+    want["delete"] = {i: e["replace_with"] if isinstance(e, dict) else None for i, e in entries.items()}
     return want
 
 
@@ -366,8 +383,59 @@ def sounds_like(device: str, group: str) -> bool:
     return bool(words) and spoken(group)[:len(words)] == words
 
 
-def problems(want: dict, res: dict) -> list[str]:
-    """What makes a layout file ambiguous or invalid for this bridge."""
+def titled(r: dict) -> str:
+    """A resource as messages name it, such as: automation "Midnight off"."""
+    return f"{USES.get(r['type'], r['type'])} {quote(name(r))}"
+
+
+def users(res: dict, deleting) -> dict[str, list[dict]]:
+    """What uses each scene being deleted (automations, switches, smart scenes), apart from those scenes.
+    Like mentions(), but each resource is turned into text once, however many scenes are deleted."""
+    texts = [(r, json.dumps(r)) for i, r in res.items() if i not in deleting]
+    return {scene: [r for r, text in texts if scene in text] for scene in deleting}
+
+
+def v1_users(v1: dict, scene: dict) -> list[str]:
+    """The v1 rules, schedules and resourcelinks that use a scene. Other apps make these; apply never writes v1."""
+    short = scene.get("id_v1", "").rsplit("/", 1)[-1]
+    return [f"v1 {kind[:-1]} {quote(r.get('name', k))}"
+            for kind in ("rules", "schedules", "resourcelinks") for k, r in (v1.get(kind) or {}).items()
+            if short and mentions(r, f'"{short}"', f"/scenes/{short}")]
+
+
+def deletion_problems(want: dict, res: dict, v1) -> list[str]:
+    """What stops the scenes under delete: from being deleted as the file says."""
+    have, found = layout(res), []
+    if not isinstance(v1, dict):  # other apps' v1 rules can't be checked
+        if any(i in have["scenes"] for i in want["delete"]):
+            found.append("the bridge's v1 rules and schedules couldn't be read, so no scene can be deleted")
+        v1 = {}
+    using = users(res, want["delete"])
+    for i, new in want["delete"].items():
+        if i in res and i not in have["scenes"]:
+            found.append(f"{i} is listed under delete but isn't a scene")
+        if i not in have["scenes"]:
+            continue  # deleted already: warnings() says so
+        room, used = scene_group(res, i), using[i]
+        what = f"{titled(res[i])} in {quote(room)}"
+        if i in want["scenes"]:
+            found.append(f"{what} is listed under both scenes and delete")
+        if new is not None and (new in want["delete"] or res.get(new, {}).get("group") != res[i]["group"]
+                                or res[new]["type"] != res[i]["type"]):
+            found.append(f"{what}: replace_with must be another {USES[res[i]['type']]} of {quote(room)} "
+                         "that isn't being deleted")
+        if stuck := [titled(r) for r in used if r["type"] not in SCENE_FIELDS] + v1_users(v1, res[i]):
+            found.append(f"{what} is used by {', '.join(stuck)}, which apply can't change. "
+                         "Make that use another scene in the app that made it, then run apply again")
+        elif used and new is None:
+            found.append(f"{what} is used by {', '.join(map(titled, used))}. Say which scene of {quote(room)} "
+                         f"replaces it there: {{name: {quote(name(res[i]))}, replace_with: <scene id>}}")
+    return found
+
+
+def problems(want: dict, res: dict, v1=None) -> list[str]:
+    """What makes a layout file ambiguous or invalid for this bridge. `v1` is the snapshot's v1 data:
+    without it, no scene can be deleted."""
     have, known, lights = layout(res), devices(res), of_type(res, "light")
     listed = [d for d, _ in placed(want)]
     found = [f"device {d} is listed {n} times" for d, n in Counter(listed).items() if n > 1]
@@ -391,21 +459,23 @@ def problems(want: dict, res: dict) -> list[str]:
               for i, n in named(want).items() if n != old_names.get(i) and not valid_name(n)]
     found += [f"{g['name']!r}: unknown archetype {g['archetype']!r}" for i, g in groups(want).items()
               if g["archetype"] != old_icons.get(i) and g["archetype"] not in ARCHETYPES]
-    return found
+    return found + deletion_problems(want, res, v1)
 
 
 def warnings(want: dict, res: dict) -> list[str]:
     """What deserves a second look in a valid file: entries gone from the bridge, and names easily confused."""
     have = layout(res)
     device_names, group_names = [n for _, n in placed(want)], [g["name"] for g in groups(want).values()]
-    # Scenes and automations are only renamed, so one the bridge has deleted since is simply skipped.
-    found = [f"{s[:-1]} {i} is no longer on the bridge; skipped"
-             for s in ("scenes", "automations") for i in set(want[s]) - set(have[s])]
+    # A scene or automation the bridge has deleted since needs no change: it's skipped.
+    gone = [("scene", i) for i in (set(want["scenes"]) | set(want["delete"])) - set(have["scenes"])]
+    gone += [("automation", i) for i in set(want["automations"]) - set(have["automations"])]
+    found = [f"{kind} {i} is no longer on the bridge; skipped" for kind, i in gone]
     found += [f"{n!r} is used by more than one device" for n in repeated(device_names)]
     found += [f"{n!r} is used by more than one room or zone" for n in repeated(group_names)]
     scene_names = defaultdict(list)  # each room or zone's scene names, once the file is applied
     for i, n in have["scenes"].items():
-        scene_names[res[i]["group"]["rid"]].append(want["scenes"].get(i, n))
+        if i not in want["delete"]:
+            scene_names[res[i]["group"]["rid"]].append(want["scenes"].get(i, n))
     for g, ns in scene_names.items():
         found += [f"scene {n!r} is used more than once in {name(res.get(g, {}))!r}" for n in repeated(ns)]
     for n in sorted(set(device_names)):
@@ -414,9 +484,9 @@ def warnings(want: dict, res: dict) -> list[str]:
     return found
 
 
-def check(want: dict, res: dict) -> list[str]:
+def check(want: dict, res: dict, v1=None) -> list[str]:
     """Stop on anything ambiguous or invalid, before a single write. Return warnings that shouldn't block."""
-    if found := problems(want, res):
+    if found := problems(want, res, v1):
         sys.exit("The file has problems, nothing was written:\n  " + "\n  ".join(found))
     return warnings(want, res)
 
@@ -513,10 +583,40 @@ def settings(want: dict, res: dict) -> list:
     return ops
 
 
+def deletions(want: dict, res: dict) -> tuple[list, list]:
+    """The swaps that point whatever uses a scene being deleted to its replacement, and the deletions
+    (body None). Smart scenes are deleted first: they can use a scene that is deleted too."""
+    swap = {i: new for i, new in want["delete"].items() if i in layout(res)["scenes"]}
+    swaps = []
+    for r in res.values():
+        field = SCENE_FIELDS.get(r["type"])
+        if not field or r["id"] in swap:
+            continue
+        text = json.dumps(r.get(field))
+        if old := [i for i, new in swap.items() if new and i in text]:
+            for i in old:
+                text = text.replace(i, swap[i])  # ids are UUIDs: nothing else in the text can match one
+            what = ", ".join(f"{quote(name(res[swap[i]]))} instead of {quote(name(res[i]))}" for i in old)
+            swaps.append((r["type"], r["id"], {field: json.loads(text)}, f"{titled(r)}: use {what}"))
+    deletes = [(res[i]["type"], i, None, f"delete {titled(res[i])} in {quote(scene_group(res, i))}")
+               for i in sorted(swap, key=lambda i: res[i]["type"] != "smart_scene")]
+    return swaps, deletes
+
+
 def plan(want: dict, res: dict) -> tuple[list, list[str]]:
-    """Ordered (rtype, id, body, description) changes that turn the bridge into `want`, plus their side effects."""
+    """Ordered (rtype, id, body, description) changes that turn the bridge into `want`, plus their side effects.
+    Scene swaps go first, since each rewrites a whole field as read here; deletions go last."""
+    swaps, deletes = deletions(want, res)
     ops, effects = membership(want, res)
-    return ops + settings(want, res), effects
+    return swaps + ops + settings(want, res) + deletes, effects
+
+
+def refuse_scenes_in_use(res: dict, deleting, deletes: list) -> None:
+    """Stop before deleting a scene that something still uses: deleting it would break or delete that too."""
+    using = users(res, deleting)
+    used = [f"{what}: used by {', '.join(map(titled, using[i]))}" for _, i, _, what in deletes if using[i]]
+    if used:
+        sys.exit("✗ Still in use, so no scene was deleted:\n  " + "\n  ".join(used) + f"\n{STOPPED}")
 
 
 def apply(file: Path, write: bool) -> None:
@@ -524,7 +624,7 @@ def apply(file: Path, write: bool) -> None:
     with bridge() as hue:
         snap = fetch(hue)
         res = index(snap)
-        notes = check(want, res)
+        notes = check(want, res, snap["v1"])
         ops, effects = plan(want, res)
         for note in notes + effects:
             print(f"⚠ {note}")
@@ -538,9 +638,12 @@ def apply(file: Path, write: bool) -> None:
             return
 
         print(f"\nBackup: {save(snap)}")
+        deletes = [op for op in ops if op[2] is None]  # plan puts them last
         for rtype, rid, body, what in ops:
+            if body is None and rid == deletes[0][1]:  # read the bridge again, now that replacements are written
+                refuse_scenes_in_use(index(fetch(hue)), want["delete"], deletes)
             print(f"→ {what}")
-            put(hue, rtype, rid, body)
+            send(hue, rtype, rid, body)
         left, _ = plan(want, index(fetch(hue)))
         if left:
             sys.exit("✗ The bridge does not match the file yet:\n  " + "\n  ".join(what for *_, what in left))
