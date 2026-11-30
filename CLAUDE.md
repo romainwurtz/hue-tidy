@@ -55,7 +55,7 @@ uv run --with pytest --with httpx --with pyyaml pytest   # offline tests
 - **Validate before writing.** Anything ambiguous belongs in `layout_problems()` (layout files) or `scene_problems()` (scene files): `check()` exits on it before the first write. Non-blocking concerns go in `layout_warnings()` or `scene_warnings()`.
 - **Keep writes minimal:** one request per change, with the smallest body that does the job.
 - **Messages say exactly what happened.** Fail with a clear message that says whether anything was written. User mistakes and network errors must never end in a traceback.
-- **Tests run offline** against the made-up home in `tests/test_hue.py`.
+- **Tests run offline** against the made-up home in `tests/home.py`, one test file per part of `hue.py`: `test_bridge.py`, `test_layout.py`, `test_scenes.py` and `test_cli.py`.
   - If `export` output changes, regenerate `examples/layout.example.yaml`: `test_example_layout_is_real_export_output` fails until you do. Likewise `scenes` output and `examples/scenes.example.yaml` (`test_example_scene_file_is_real_export_output`).
   - Add a test for every bug fixed.
 
